@@ -225,4 +225,8 @@ export const mailboxMigrations: Migration[] = [
 		name: "12_add_agent_job_mailbox_id",
 		sql: txn(`ALTER TABLE agent_jobs ADD COLUMN mailbox_id TEXT NOT NULL DEFAULT '';`),
 	},
+	{
+		name: "13_index_message_id",
+		sql: txn(`CREATE INDEX IF NOT EXISTS idx_emails_message_id ON emails(message_id);`),
+	},
 ];

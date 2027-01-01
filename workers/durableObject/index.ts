@@ -531,13 +531,11 @@ export class MailboxDO extends DurableObject<Env> {
 
 		if (emailRows.length === 0) return [];
 
-		const emailIds = emailRows.map((e) => e.id as string);
-
-		// Batch-fetch all attachments for the thread in a single query
-		const placeholders = emailIds.map((_, i) => `?${i + 1}`).join(",");
+		// Batch-fetch all attachments for the thread in a single query. Uses a subquery
+		// because Durable Objects allow at most 100 bound parameters.
 		const attachmentRows = this.ctx.storage.sql.exec<AttachmentSqlRow>(
-				`SELECT * FROM attachments WHERE email_id IN (${placeholders})`,
-				...emailIds,
+				`SELECT * FROM attachments WHERE email_id IN (SELECT id FROM emails WHERE thread_id = ?1)`,
+				threadId,
 			).toArray();
 
 		// Group attachments by email_id
@@ -809,6 +807,24 @@ export class MailboxDO extends DurableObject<Env> {
 
 	// ── Threading helpers (raw SQL) ────────────────────────────────
 
+	/**
+	 * Find the thread containing any of the given RFC Message-IDs, in the order given.
+	 * Also matches threads that were named after a Message-ID because the message
+	 * they refer to had not been received.
+	 */
+	async findThreadByMessageIds(messageIds: string[]): Promise<string | null> {
+		for (const id of new Set(messageIds.slice(0, 200))) {
+			const [row] = this.ctx.storage.sql.exec<{ thread_id: string }>(
+				`SELECT thread_id FROM emails
+				 WHERE thread_id IS NOT NULL AND (message_id = ?1 OR thread_id = ?1)
+				 LIMIT 1`,
+				id,
+			).toArray();
+			if (row) return row.thread_id;
+		}
+		return null;
+	}
+
 	async findThreadBySubject(subject: string, senderAddress?: string): Promise<string | null> {
 		const normalized = subject
 			.replace(/^(?:(?:re|fwd?|fw|aw|wg|r[eé]f|sv)\s*:\s*)+/i, "")
@@ -874,12 +890,15 @@ export class MailboxDO extends DurableObject<Env> {
 			if (dayActive && day.count >= 100) return "Rate limit exceeded: max 100 emails per day per mailbox";
 
 			const increment = (key: string, row: typeof hour, active: boolean) => {
+				// Keep the start of an active window. Moving it on every send would
+				// mean the count never resets for a mailbox in regular use.
+				const window_start = active && row ? row.window_start : now;
 				const count = active && row ? row.count + 1 : 1;
 				this.db.insert(schema.rateLimits)
-					.values({ key, window_start: now, count })
+					.values({ key, window_start, count })
 					.onConflictDoUpdate({
 						target: schema.rateLimits.key,
-						set: { window_start: now, count },
+						set: { window_start, count },
 					})
 					.run();
 			};
