@@ -59,7 +59,7 @@ npm run dev
 
 ### Configuration
 
-1. Set your domain in `wrangler.jsonc`
+1. Set your domain in `wrangler.jsonc`. `DOMAINS` accepts several, separated by commas, and is repeated in each environment
 2. Create the R2 buckets used by your selected environment, for example: `wrangler r2 bucket create agentic-inbox` and `wrangler r2 bucket create agentic-inbox-staging`
 3. Create the queues and dead-letter queues for the environment you deploy. A queue can have only one consumer, so each environment has its own set:
 
@@ -70,7 +70,7 @@ npm run dev
    | `production` | `agentic-inbox-production-outbound`, `agentic-inbox-production-auto-draft` |
 
    For example: `wrangler queues create agentic-inbox-production-outbound` and `wrangler queues create agentic-inbox-production-outbound-dlq`
-4. Check `DRY_RUN_EMAILS`. It is `"true"` in the default and `staging` environments: mail is recorded as sent but **never delivered**. Only `production` sets it to `"false"`. Turn it off once Email Service and routing have been verified.
+4. Check `DRY_RUN_EMAILS`. The default and `production` environments set it to `"false"` and deliver real email. `staging` sets it to `"true"`: mail is recorded as sent but **never delivered**. Copy `.dev.vars.example` to `.dev.vars` to keep local development in dry-run as well.
 
 Local development needs `npx wrangler login` first, because the Workers AI binding always runs remotely.
 

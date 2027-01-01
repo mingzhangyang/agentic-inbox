@@ -37,8 +37,12 @@ describe("wrangler environments", () => {
 		expect(new Set(queues).size).toBe(queues.length);
 	});
 
-	it("only sends real email from production", () => {
-		expect(base.vars.DRY_RUN_EMAILS).toBe("true");
+	it("serves the same domains everywhere", () => {
+		for (const { config } of environments) expect(config.vars.DOMAINS).toBe(base.vars.DOMAINS);
+	});
+
+	it("does not deliver real email from staging", () => {
+		expect(base.vars.DRY_RUN_EMAILS).toBe("false");
 		expect(environments.map(({ name, config }) => [name, config.vars.DRY_RUN_EMAILS])).toEqual([["staging", "true"], ["production", "false"]]);
 	});
 });

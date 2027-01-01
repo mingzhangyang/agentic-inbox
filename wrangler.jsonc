@@ -26,9 +26,10 @@
 		// wrangler does not generate narrow literal types that break the type system.
 		// Set them as environment variables in the Cloudflare dashboard (or .dev.vars
 		// locally). Auth is ON by default — set ACCESS_AUTH_ENABLED=false to disable.
-		"DOMAINS": "in10years.app",
+		"DOMAINS": "in10years.app,uni-note.com",
 		"EMAIL_ADDRESSES": [],
-		"DRY_RUN_EMAILS": "true"
+		// "false" delivers real email. Local development overrides this in .dev.vars.
+		"DRY_RUN_EMAILS": "false"
 	},
 	"send_email": [
 		{
@@ -116,7 +117,7 @@
 	"env": {
 		"staging": {
 			"vars": {
-				"DOMAINS": "in10years.app",
+				"DOMAINS": "in10years.app,uni-note.com",
 				"EMAIL_ADDRESSES": [],
 				"DRY_RUN_EMAILS": "true"
 			},
@@ -183,7 +184,7 @@
 		},
 		"production": {
 			"vars": {
-				"DOMAINS": "in10years.app",
+				"DOMAINS": "in10years.app,uni-note.com",
 				"EMAIL_ADDRESSES": [],
 				"DRY_RUN_EMAILS": "false"
 			},
