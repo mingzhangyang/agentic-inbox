@@ -25,7 +25,9 @@ Click the button above to deploy to your Cloudflare account. The deploy flow wil
 1. **Set up Email Routing** -- In the Cloudflare dashboard, go to your domain > Email Routing and create a catch-all rule that forwards to this Worker
 2. **Enable Email Service** -- The worker needs the `send_email` binding to send outbound emails. See [Email Service docs](https://developers.cloudflare.com/email-routing/email-workers/send-email-workers/)
 3. **Create a mailbox** -- Visit your deployed app and create a mailbox for any address on your domain (e.g. `hello@example.com`)
-4. **Configure Cloudflare Access** -- Auth is enabled by default in production. Enable [one-click Cloudflare Access](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/) on your Worker under Settings > Domains & Routes. The modal will show your `POLICY_AUD` and `TEAM_DOMAIN` values.
+4. **Configure Cloudflare Access** -- Auth is enabled by default in production. Enable [one-click Cloudflare Access](https://developers.cloudflare.com/changelog/post/2025-10-03-one-click-access-for-workers/) on your Worker under Settings > Domains & Routes. The modal will show your `POLICY_AUD` and `TEAM_DOMAIN` values. Save both as **secrets**, because `wrangler deploy` removes plain variables that were only set in the dashboard.
+   - `TEAM_DOMAIN` looks like `https://<team>.cloudflareaccess.com`.
+   - `POLICY_AUD` is the application's AUD tag. It changes if the Access application is deleted or recreated. If this Worker is behind several Access applications, separate their tags with commas.
 5. **Auth mode** -- Leave `ACCESS_AUTH_ENABLED` unset or set it to `"true"` with `POLICY_AUD` and `TEAM_DOMAIN` to enforce Cloudflare Access JWT validation. Set `ACCESS_AUTH_ENABLED=false` only for local development or intentionally public deployments.
 
 ## Features

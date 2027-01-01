@@ -4,11 +4,11 @@
 
 import { routeAgentRequest } from "agents";
 import { Hono } from "hono";
-import { jwtVerify, createRemoteJWKSet } from "jose";
 import { createRequestHandler } from "react-router";
 import { app as apiApp, receiveEmail } from "./index";
 import { EmailMCP } from "./mcp";
 import type { Env } from "./types";
+import { explainInvalidAccessToken, normalizeTeamDomain, parsePolicyAud } from "./lib/access";
 import { processOutboundMessage, type OutboundQueueMessage } from "./lib/outbox";
 import { processAutoDraftMessage, type AutoDraftQueueMessage } from "./lib/agent-jobs";
 
@@ -38,14 +38,6 @@ function parseBooleanEnv(value: string | undefined, defaultValue: boolean) {
 	if (["1", "true", "yes", "on"].includes(normalized)) return true;
 	if (["0", "false", "no", "off"].includes(normalized)) return false;
 	return defaultValue;
-}
-
-function normalizeTeamDomain(raw: string | undefined): string {
-	const domain = (raw ?? "").trim();
-	if (!domain) return "";
-	return domain.startsWith("http://") || domain.startsWith("https://")
-		? domain
-		: `https://${domain}`;
 }
 
 function getCfAuthorizationCookie(cookieHeader: string | undefined): string | undefined {
@@ -84,11 +76,11 @@ app.use("*", async (c, next) => {
 		return next();
 	}
 
-	const { POLICY_AUD } = c.env;
-	const TEAM_DOMAIN = normalizeTeamDomain(c.env.TEAM_DOMAIN);
+	const audiences = parsePolicyAud(c.env.POLICY_AUD);
+	const teamDomain = normalizeTeamDomain(c.env.TEAM_DOMAIN);
 
 	// Fail closed in production if Access is not configured.
-	if (!POLICY_AUD || !TEAM_DOMAIN) {
+	if (audiences.length === 0 || !teamDomain) {
 		return c.text(
 			"Cloudflare Access auth is enabled but not configured. Set POLICY_AUD and TEAM_DOMAIN, or set ACCESS_AUTH_ENABLED=false to disable this check.",
 			500,
@@ -105,16 +97,10 @@ app.use("*", async (c, next) => {
 		);
 	}
 
-	try {
-		const JWKS = createRemoteJWKSet(
-			new URL(`${TEAM_DOMAIN.replace(/\/+$/, "")}/cdn-cgi/access/certs`),
-		);
-		await jwtVerify(token, JWKS, {
-			issuer: TEAM_DOMAIN.replace(/\/+$/, ""),
-			audience: POLICY_AUD,
-		});
-	} catch {
-		return c.text("Invalid or expired Access token", 403);
+	const problem = await explainInvalidAccessToken(token, teamDomain, audiences);
+	if (problem) {
+		console.error(JSON.stringify({ event: "access_token_rejected", problem }));
+		return c.text(problem, 403);
 	}
 
 	// Authorization model note: once a teammate passes the shared Cloudflare
