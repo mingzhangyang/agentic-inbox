@@ -308,10 +308,16 @@ export class EmailAgent extends AIChatAgent<Env> {
 	async onRequest(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/destroy" && request.method === "DELETE") {
-			// Clears storage and then restarts the instance, so a mailbox recreated
-			// on the same address gets a working agent.
-			await this.destroy();
+			// Not the SDK's destroy(): it restarts the instance on the next tick,
+			// which can beat this response and turn a successful delete into an error.
+			// The caller requests /restart once the delete is confirmed.
+			await this.ctx.storage.deleteAlarm();
+			await this.ctx.storage.deleteAll();
+			await this.ctx.storage.sync();
 			return new Response(null, { status: 204 });
+		}
+		if (url.pathname === "/restart" && request.method === "POST") {
+			this.ctx.abort("restarting after mailbox deletion");
 		}
 		if (url.pathname === "/onNewEmail" && request.method === "POST") {
 			try {

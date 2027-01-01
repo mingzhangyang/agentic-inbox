@@ -42,6 +42,13 @@ describe("mailbox deletion", () => {
 		expect((await request("GET", `/mailboxes/${mailbox}`)).status).toBe(404);
 	});
 
+	it("reports success for every mailbox when many are deleted at once", async () => {
+		const mailboxes = Array.from({ length: 25 }, (_, index) => `bulk-${index}@example.com`);
+		await Promise.all(mailboxes.map(createMailbox));
+		const responses = await Promise.all(mailboxes.map((mailbox) => request("DELETE", `/mailboxes/${mailbox}`)));
+		expect(responses.map((response) => response.status)).toEqual(mailboxes.map(() => 204));
+	}, 20_000);
+
 	it("keeps the mail when clearing the agent fails, and succeeds on retry", async () => {
 		const mailbox = "agent-fails@example.com";
 		const stub = await createMailbox(mailbox);

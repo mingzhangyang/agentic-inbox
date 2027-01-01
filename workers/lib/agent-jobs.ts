@@ -25,6 +25,20 @@ export function getEmailAgent(env: Env, mailboxId: string) {
 	return getAgentByName(env.EMAIL_AGENT, mailboxId);
 }
 
+/**
+ * Erase the EmailAgent for a mailbox. Throws if its storage was not cleared.
+ */
+export async function destroyEmailAgent(env: Env, mailboxId: string): Promise<void> {
+	const agent = await getEmailAgent(env, mailboxId);
+	const response = await agent.fetch(new Request("https://agent/destroy", { method: "DELETE" }));
+	if (!response.ok) throw new Error(`EmailAgent destroy failed with status ${response.status}`);
+
+	// The running instance still expects the tables it created at startup. Restart
+	// it so a mailbox recreated on this address gets a working agent. A restart
+	// always rejects the request that asked for it; the data is already gone.
+	await agent.fetch(new Request("https://agent/restart", { method: "POST" })).catch(() => undefined);
+}
+
 export async function processAutoDraftMessage(
 	message: Message<AutoDraftQueueMessage>,
 	env: Env,

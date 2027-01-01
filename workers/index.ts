@@ -18,7 +18,7 @@ import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { enqueueOutboundEmail, hashPayload } from "./lib/outbox";
-import { getEmailAgent } from "./lib/agent-jobs";
+import { destroyEmailAgent } from "./lib/agent-jobs";
 
 type AppContext = Context<MailboxContext>;
 
@@ -204,11 +204,7 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 
 	// 2. Clear the EmailAgent DO first. It only holds chat history, so if it fails
 	// the mailbox and its mail are still intact and the delete can be retried.
-	const agentStub = await getEmailAgent(c.env, mailboxId);
-	const agentDestroyResponse = await agentStub.fetch(new Request("https://agent/destroy", { method: "DELETE" }));
-	if (!agentDestroyResponse.ok) {
-		throw new Error(`EmailAgent destroy failed with status ${agentDestroyResponse.status}`);
-	}
+	await destroyEmailAgent(c.env, mailboxId);
 
 	// 3. Batch-delete R2 attachment blobs.
 	if (attachments.length > 0) {
