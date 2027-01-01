@@ -1,5 +1,7 @@
 # Cloudflare Access is enabled by default in production (wrangler.jsonc).
 # Override here to bypass auth during local development.
 ACCESS_AUTH_ENABLED=false
+# Record outgoing mail as sent without delivering it.
+DRY_RUN_EMAILS=true
 POLICY_AUD=your-access-policy-audience-tag
 TEAM_DOMAIN=https://your-team.cloudflareaccess.com

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReferencesChain, buildQuotedReplyBlock, textToHtml, validateSender, SenderValidationError } from "../workers/lib/email-helpers";
+import { buildReferencesChain, buildQuotedReplyBlock, buildThreadingHeaders, textToHtml, validateSender, SenderValidationError } from "../workers/lib/email-helpers";
 
 describe("email safety helpers", () => {
 	it("builds a bounded reply reference chain", () => {
@@ -12,6 +12,23 @@ describe("email safety helpers", () => {
 		expect(result.originalMsgId).toBe("message@example.com");
 		expect(result.references).toEqual(["prior@example.com", "message@example.com"]);
 		expect(result.threadId).toBe("thread-1");
+	});
+
+	it("keeps the References header within the provider limit", () => {
+		const references = Array.from({ length: 100 }, (_, index) => `message-${index}-${"x".repeat(40)}@example.com`);
+		const headers = buildThreadingHeaders(references[99], references);
+		expect(headers.References.length).toBeLessThanOrEqual(2048);
+		expect(headers.References.startsWith(`<${references[0]}> `)).toBe(true);
+		expect(headers.References.endsWith(`<${references[98]}> <${references[99]}>`)).toBe(true);
+		expect(headers["In-Reply-To"]).toBe(`<${references[99]}>`);
+	});
+
+	it("leaves out threading headers it cannot express", () => {
+		expect(buildThreadingHeaders("", [])).toEqual({});
+		expect(buildThreadingHeaders("a\r\nBcc: x@example.com", ["<b@example.com>"])).toEqual({
+			"In-Reply-To": "<aBcc:x@example.com>",
+			References: "<b@example.com>",
+		});
 	});
 
 	it("escapes plain text and quoted content", () => {

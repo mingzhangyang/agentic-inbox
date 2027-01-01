@@ -121,19 +121,43 @@ export function buildReferencesChain(original: EmailFull): {
 	return { originalMsgId, references, threadId };
 }
 
+/** Email Service rejects the whole send if a header value exceeds this size. */
+const MAX_HEADER_VALUE_BYTES = 2048;
+
+function formatMessageId(id: string): string {
+	const cleaned = id.replace(/[<>\s]/g, "");
+	return cleaned ? `<${cleaned}>` : "";
+}
+
 /**
  * Build threading headers (In-Reply-To + References) for the email binding.
+ * Long chains keep the thread root and the most recent messages, as RFC 5322
+ * clients expect, so the value stays within the provider's limit.
  */
 export function buildThreadingHeaders(
 	originalMsgId: string,
 	references: string[],
 ): Record<string, string> {
-	return {
-		"In-Reply-To": `<${originalMsgId}>`,
-		...(references.length > 0
-			? { References: references.map((r) => `<${r}>`).join(" ") }
-			: {}),
-	};
+	const byteLength = (value: string) => new TextEncoder().encode(value).length;
+	const headers: Record<string, string> = {};
+
+	const inReplyTo = formatMessageId(originalMsgId);
+	if (inReplyTo && byteLength(inReplyTo) <= MAX_HEADER_VALUE_BYTES) headers["In-Reply-To"] = inReplyTo;
+
+	const [root, ...rest] = references
+		.map(formatMessageId)
+		.filter((id) => id && byteLength(id) <= MAX_HEADER_VALUE_BYTES);
+	if (root) {
+		const recent: string[] = [];
+		let size = byteLength(root);
+		for (const id of rest.reverse()) {
+			size += 1 + byteLength(id);
+			if (size > MAX_HEADER_VALUE_BYTES) break;
+			recent.unshift(id);
+		}
+		headers.References = [root, ...recent].join(" ");
+	}
+	return headers;
 }
 
 // ── Draft-follows-in_reply_to ──────────────────────────────────────

@@ -13,7 +13,7 @@ import type { StreamTextOnFinishCallback, ToolSet } from "ai";
 import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
 import type { EmailFull, EmailMetadata } from "../lib/schemas";
-import { verifyDraft, isPromptInjection } from "../lib/ai";
+import { AGENT_MODEL, verifyDraft, isPromptInjection } from "../lib/ai";
 import {
 	getMailboxStub,
 	stripHtmlToText,
@@ -289,7 +289,7 @@ export class EmailAgent extends AIChatAgent<Env> {
 		const rateAllowed = await getMailboxStub(env, mailboxId).checkRateLimit("agent:minute", 60, 60);
 		if (!rateAllowed) return new Response(JSON.stringify({ error: "Agent rate limit exceeded" }), { status: 429, headers: { "Content-Type": "application/json" } });
 		const result = streamText({
-			model: workersai("@cf/moonshotai/kimi-k2.5"),
+			model: workersai(AGENT_MODEL),
 			system: systemPrompt,
 			messages: await convertToModelMessages(this.messages.slice(-MAX_AGENT_HISTORY)),
 			tools,
@@ -308,8 +308,16 @@ export class EmailAgent extends AIChatAgent<Env> {
 	async onRequest(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/destroy" && request.method === "DELETE") {
+			// Not the SDK's destroy(): it restarts the instance on the next tick,
+			// which can beat this response and turn a successful delete into an error.
+			// The caller requests /restart once the delete is confirmed.
+			await this.ctx.storage.deleteAlarm();
 			await this.ctx.storage.deleteAll();
+			await this.ctx.storage.sync();
 			return new Response(null, { status: 204 });
+		}
+		if (url.pathname === "/restart" && request.method === "POST") {
+			this.ctx.abort("restarting after mailbox deletion");
 		}
 		if (url.pathname === "/onNewEmail" && request.method === "POST") {
 			try {
@@ -478,7 +486,7 @@ Based on the email content and thread context above, draft a reply using draft_r
 
 		try {
 			const result = await generateText({
-				model: workersai("@cf/moonshotai/kimi-k2.5"),
+				model: workersai(AGENT_MODEL),
 				system: systemPrompt,
 				messages: await convertToModelMessages(messages),
 				tools,

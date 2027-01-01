@@ -1004,7 +1004,11 @@ export class MailboxDO extends DurableObject<Env> {
 	}
 
 	async destroy(): Promise<void> {
+		await this.ctx.storage.deleteAlarm();
 		await this.ctx.storage.deleteAll();
+		// This instance can outlive the delete. Recreate the empty schema so a
+		// retry, or a new mailbox on the same address, does not hit missing tables.
+		applyMigrations(this.ctx.storage.sql, mailboxMigrations, this.ctx.storage);
 	}
 
 	// ── Email creation (Drizzle) ───────────────────────────────────
@@ -1213,7 +1217,13 @@ export class MailboxDO extends DurableObject<Env> {
 			}
 			const now = Date.now();
 			this.db.update(schema.outbox).set({ status: "sent", provider_message_id: providerMessageId, lease_until: null, updated_at: now, last_error: null }).where(eq(schema.outbox.operation_id, operationId)).run();
-			this.db.update(schema.emails).set({ delivery_status: "sent" }).where(eq(schema.emails.id, row.emailId)).run();
+			// The provider assigns the Message-ID, so replace our local placeholder
+			// when it returns one; later replies reference this value.
+			const assignedMessageId = providerMessageId.trim().replace(/^<|>$/g, "");
+			this.db.update(schema.emails).set({
+				delivery_status: "sent",
+				...(assignedMessageId.includes("@") ? { message_id: assignedMessageId } : {}),
+			}).where(eq(schema.emails.id, row.emailId)).run();
 			return { ok: true, draftAttachments };
 		});
 	}

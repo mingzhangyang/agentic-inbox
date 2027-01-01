@@ -18,6 +18,7 @@ import { handleReplyEmail, handleForwardEmail } from "./routes/reply-forward";
 import type { Env } from "./types";
 import { requireMailbox, type MailboxContext } from "./lib/mailbox";
 import { enqueueOutboundEmail, hashPayload } from "./lib/outbox";
+import { destroyEmailAgent } from "./lib/agent-jobs";
 
 type AppContext = Context<MailboxContext>;
 
@@ -201,7 +202,11 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxStub = c.env.MAILBOX.get(c.env.MAILBOX.idFromName(mailboxId));
 	const attachments = await mailboxStub.listAttachmentKeys();
 
-	// 2. Batch-delete R2 attachment blobs.
+	// 2. Clear the EmailAgent DO first. It only holds chat history, so if it fails
+	// the mailbox and its mail are still intact and the delete can be retried.
+	await destroyEmailAgent(c.env, mailboxId);
+
+	// 3. Batch-delete R2 attachment blobs.
 	if (attachments.length > 0) {
 		await deleteAttachmentObjects(c.env.BUCKET, attachments.map((attachment) => ({
 			email_id: attachment.emailId,
@@ -211,15 +216,8 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 		})));
 	}
 
-	// 3. Clear Durable Object storage only after external attachment blobs are gone.
+	// 4. Clear the mailbox storage only after everything external to it is gone.
 	await mailboxStub.destroy();
-
-	// 4. Clear the EmailAgent DO storage. Let failures abort metadata deletion for retry.
-	const agentStub = c.env.EMAIL_AGENT.get(c.env.EMAIL_AGENT.idFromName(mailboxId));
-	const agentDestroyResponse = await agentStub.fetch(new Request("https://agent/destroy", { method: "DELETE" }));
-	if (!agentDestroyResponse.ok) {
-		throw new Error(`EmailAgent destroy failed with status ${agentDestroyResponse.status}`);
-	}
 
 	// 5. Remove the mailbox metadata key last so a retry is safe if steps above fail.
 	await c.env.BUCKET.delete(key);
