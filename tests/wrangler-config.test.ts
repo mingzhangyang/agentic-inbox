@@ -41,6 +41,15 @@ describe("wrangler environments", () => {
 		for (const { config } of environments) expect(config.vars.DOMAINS).toBe(base.vars.DOMAINS);
 	});
 
+	it("serves the app only on its custom domain, which no other environment claims", () => {
+		expect(base.workers_dev).toBe(false);
+		expect(base.routes).toEqual([{ pattern: "mail.orangely.xyz", custom_domain: true }]);
+		for (const { config } of environments) {
+			expect(config.routes).toEqual([]);
+			expect(config.workers_dev).toBe(true);
+		}
+	});
+
 	it("does not deliver real email from staging", () => {
 		expect(base.vars.DRY_RUN_EMAILS).toBe("false");
 		expect(environments.map(({ name, config }) => [name, config.vars.DRY_RUN_EMAILS])).toEqual([["staging", "true"], ["production", "false"]]);
