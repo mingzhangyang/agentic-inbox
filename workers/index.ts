@@ -478,18 +478,18 @@ async function hashBytes(value: Uint8Array): Promise<string> {
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env: Env, ctx: ExecutionContext) {
+async function receiveEmail(event: { raw: ReadableStream; rawSize: number; to: string }, env: Env, ctx: ExecutionContext) {
 	const rawEmail = await streamToArrayBuffer(event.raw, event.rawSize);
 	const parsedEmail = await new PostalMime().parse(rawEmail);
 
-	if (!parsedEmail.to?.length || !parsedEmail.to[0].address) throw new Error("received email with empty to");
-
-	const allRecipients = parsedEmail.to.map((t) => t.address?.toLowerCase()).filter(Boolean) as string[];
+	const allRecipients = (parsedEmail.to || []).map((t) => t.address?.toLowerCase()).filter(Boolean) as string[];
 	const ccRecipients = (parsedEmail.cc || []).map((e) => e.address?.toLowerCase()).filter(Boolean) as string[];
 	const bccRecipients = (parsedEmail.bcc || []).map((e) => e.address?.toLowerCase()).filter(Boolean) as string[];
 
-	let mailboxId: string | undefined;
-	mailboxId = allRecipients.find((addr) => isAllowedMailboxAddress(env, addr));
+	// The envelope recipient says which mailbox this copy is for. The To header does
+	// not: it omits Cc, Bcc, mailing-list and forwarded deliveries, and when it names
+	// several of our mailboxes this handler runs once for each of them.
+	const mailboxId = [event.to.trim().toLowerCase(), ...allRecipients].find((addr) => isAllowedMailboxAddress(env, addr));
 	if (!mailboxId) throw new Error("received email with no valid recipient address");
 
 	const messageId = crypto.randomUUID();
@@ -528,9 +528,12 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 
 	const inReplyTo = parsedEmail.inReplyTo ? extractMsgId(parsedEmail.inReplyTo) : null;
 	const emailReferences = parsedEmail.references ? parsedEmail.references.split(/\s+/).filter(Boolean).map(extractMsgId) : [];
-	let threadId = emailReferences[0] || inReplyTo || messageId;
+	// Join the conversation that already holds any message this one refers to, oldest
+	// first. Its own ID is included for replies that arrived before the original.
+	const relatedIds = [...emailReferences, inReplyTo, originalMessageId].filter((id): id is string => Boolean(id));
+	let threadId = (await stub.findThreadByMessageIds(relatedIds)) || emailReferences[0] || inReplyTo || messageId;
 
-	if (!inReplyTo && emailReferences.length === 0) {
+	if (threadId === messageId && !inReplyTo && emailReferences.length === 0) {
 		const subjectThread = await stub.findThreadBySubject(parsedEmail.subject || "", parsedEmail.from?.address || undefined);
 		if (subjectThread) threadId = subjectThread;
 	}
@@ -539,7 +542,7 @@ async function receiveEmail(event: { raw: ReadableStream; rawSize: number }, env
 	try {
 		created = await stub.createInboundEmail({
 			id: messageId, subject: parsedEmail.subject || "",
-			sender: (parsedEmail.from?.address || "").toLowerCase(), recipient: allRecipients.join(", "),
+			sender: (parsedEmail.from?.address || "").toLowerCase(), recipient: allRecipients.join(", ") || mailboxId,
 			cc: ccRecipients.join(", ") || null, bcc: bccRecipients.join(", ") || null,
 			date: parseSenderDate(parsedEmail.date),
 			body: parsedEmail.html || parsedEmail.text || "",
