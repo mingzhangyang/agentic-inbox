@@ -13,7 +13,7 @@ import type { StreamTextOnFinishCallback, ToolSet } from "ai";
 import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
 import type { EmailFull, EmailMetadata } from "../lib/schemas";
-import { verifyDraft, isPromptInjection } from "../lib/ai";
+import { AGENT_MODEL, verifyDraft, isPromptInjection } from "../lib/ai";
 import {
 	getMailboxStub,
 	stripHtmlToText,
@@ -289,7 +289,7 @@ export class EmailAgent extends AIChatAgent<Env> {
 		const rateAllowed = await getMailboxStub(env, mailboxId).checkRateLimit("agent:minute", 60, 60);
 		if (!rateAllowed) return new Response(JSON.stringify({ error: "Agent rate limit exceeded" }), { status: 429, headers: { "Content-Type": "application/json" } });
 		const result = streamText({
-			model: workersai("@cf/moonshotai/kimi-k2.5"),
+			model: workersai(AGENT_MODEL),
 			system: systemPrompt,
 			messages: await convertToModelMessages(this.messages.slice(-MAX_AGENT_HISTORY)),
 			tools,
@@ -308,7 +308,9 @@ export class EmailAgent extends AIChatAgent<Env> {
 	async onRequest(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/destroy" && request.method === "DELETE") {
-			await this.ctx.storage.deleteAll();
+			// Clears storage and then restarts the instance, so a mailbox recreated
+			// on the same address gets a working agent.
+			await this.destroy();
 			return new Response(null, { status: 204 });
 		}
 		if (url.pathname === "/onNewEmail" && request.method === "POST") {
@@ -478,7 +480,7 @@ Based on the email content and thread context above, draft a reply using draft_r
 
 		try {
 			const result = await generateText({
-				model: workersai("@cf/moonshotai/kimi-k2.5"),
+				model: workersai(AGENT_MODEL),
 				system: systemPrompt,
 				messages: await convertToModelMessages(messages),
 				tools,

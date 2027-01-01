@@ -172,7 +172,8 @@ export default {
 		_ctx: ExecutionContext,
 	) {
 		for (const message of batch.messages) {
-			if (batch.queue === "agentic-inbox-auto-draft") {
+			// Queue names differ per environment but keep this suffix.
+			if (batch.queue.endsWith("-auto-draft")) {
 				await processAutoDraftMessage(message as Message<AutoDraftQueueMessage>, env);
 			} else {
 				await processOutboundMessage(message as Message<OutboundQueueMessage>, env);

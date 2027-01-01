@@ -2,6 +2,7 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
+import { getAgentByName } from "agents";
 import type { Env } from "../types";
 import { getMailboxStub } from "./email-helpers";
 
@@ -11,6 +12,17 @@ export interface AutoDraftQueueMessage {
 	sender: string;
 	subject: string;
 	threadId: string;
+}
+
+/**
+ * Resolve the EmailAgent for a mailbox.
+ *
+ * The Agents SDK needs the instance name before it can serve a request. A plain
+ * `idFromName()` + `get()` stub does not provide it, so any agent that was never
+ * opened through the chat UI rejects the call.
+ */
+export function getEmailAgent(env: Env, mailboxId: string) {
+	return getAgentByName(env.EMAIL_AGENT, mailboxId);
 }
 
 export async function processAutoDraftMessage(
@@ -34,7 +46,7 @@ export async function processAutoDraftMessage(
 			message.ack();
 			return;
 		}
-		const agentStub = env.EMAIL_AGENT.get(env.EMAIL_AGENT.idFromName(data.mailboxId));
+		const agentStub = await getEmailAgent(env, data.mailboxId);
 		const response = await agentStub.fetch(new Request("https://agents/onNewEmail", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

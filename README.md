@@ -34,14 +34,14 @@ Click the button above to deploy to your Cloudflare account. The deploy flow wil
 - **Per-mailbox isolation** — Each mailbox runs in its own Durable Object with SQLite storage and R2 for attachments
 - **Built-in AI agent** — Side panel with 9 email tools for reading, searching, drafting, and sending
 - **Auto-draft on new email** — Agent automatically reads inbound emails and generates draft replies, always requiring explicit confirmation before sending. Set per-mailbox `autoDraftEnabled` to `false` to disable this behavior.
-- **Durable delivery** — Outbound mail is recorded in an Outbox before it is queued. Queue retries use a stable operation ID and Message-ID; delivery status is available from the API.
+- **Durable delivery** — Outbound mail is recorded in an Outbox before it is queued. Queue retries use a stable operation ID; delivery status is available from the API.
 - **Configurable and persistent** — Custom system prompts per mailbox, persistent chat history, streaming markdown responses, and tool call visibility
 
 ## Stack
 
 - **Frontend:** React 19, React Router v7, Tailwind CSS, Zustand, TipTap, `@cloudflare/kumo`
 - **Backend:** Hono, Cloudflare Workers, Durable Objects (SQLite), R2, Email Routing
-- **AI Agent:** Cloudflare Agents SDK (`AIChatAgent`), AI SDK v6, Workers AI (`@cf/moonshotai/kimi-k2.5`), `react-markdown` + `remark-gfm`
+- **AI Agent:** Cloudflare Agents SDK (`AIChatAgent`), AI SDK v6, Workers AI (`@cf/google/gemma-4-26b-a4b-it`, set in `workers/lib/ai.ts`), `react-markdown` + `remark-gfm`
 - **Auth:** Cloudflare Access JWT validation enabled by default in production
 
 ## Agent Cost Controls
@@ -61,17 +61,28 @@ npm run dev
 
 1. Set your domain in `wrangler.jsonc`
 2. Create the R2 buckets used by your selected environment, for example: `wrangler r2 bucket create agentic-inbox` and `wrangler r2 bucket create agentic-inbox-staging`
-3. Create the queues and dead-letter queues: `wrangler queues create agentic-inbox-outbound`, `wrangler queues create agentic-inbox-outbound-dlq`, `wrangler queues create agentic-inbox-auto-draft`, and `wrangler queues create agentic-inbox-auto-draft-dlq`
-4. Local development is dry-run by default (`DRY_RUN_EMAILS=true`). Set `DRY_RUN_EMAILS=false` only in the production environment after Email Service and routing have been verified.
+3. Create the queues and dead-letter queues for the environment you deploy. A queue can have only one consumer, so each environment has its own set:
+
+   | Environment | Queues (each also needs a `-dlq` queue) |
+   | --- | --- |
+   | default | `agentic-inbox-outbound`, `agentic-inbox-auto-draft` |
+   | `staging` | `agentic-inbox-staging-outbound`, `agentic-inbox-staging-auto-draft` |
+   | `production` | `agentic-inbox-production-outbound`, `agentic-inbox-production-auto-draft` |
+
+   For example: `wrangler queues create agentic-inbox-production-outbound` and `wrangler queues create agentic-inbox-production-outbound-dlq`
+4. Check `DRY_RUN_EMAILS`. It is `"true"` in the default and `staging` environments: mail is recorded as sent but **never delivered**. Only `production` sets it to `"false"`. Turn it off once Email Service and routing have been verified.
+
+Local development needs `npx wrangler login` first, because the Workers AI binding always runs remotely.
 
 ### Deploy
 
 ```bash
-npm run deploy
-# or, for an explicit environment configuration
-wrangler deploy --env staging
-wrangler deploy --env production
+npm run deploy             # default environment (Worker "agentic-inbox")
+npm run deploy:staging     # Worker "agentic-inbox-staging"
+npm run deploy:production  # Worker "agentic-inbox-production"
 ```
+
+The environment is chosen at build time, so `wrangler deploy --env <name>` on an existing build has no effect. Each environment is a separate Worker with its own Durable Objects: mailboxes and mail are not shared between them.
 
 ## Prerequisites
 
@@ -108,7 +119,7 @@ Outbound sends and auto-draft jobs are persisted in the mailbox Durable Object a
 npm run verify
 ```
 
-This runs Wrangler type validation, TypeScript, the production build (including React Router generation), and the unit test suite. The delivery model is at-least-once: provider-side duplicate suppression or operational reconciliation is still required if a worker crashes after the provider accepts a message but before the Outbox is marked `sent`.
+This generates the Wrangler and React Router types, then runs TypeScript, the production build, and the tests. Tests in `tests/workers` run inside the Workers runtime with local Durable Objects and a fake Workers AI. The delivery model is at-least-once: provider-side duplicate suppression or operational reconciliation is still required if a worker crashes after the provider accepts a message but before the Outbox is marked `sent`.
 
 ## License
 

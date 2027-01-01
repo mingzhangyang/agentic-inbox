@@ -28,7 +28,13 @@ function bytesToBase64(bytes: Uint8Array): string {
 	return btoa(result);
 }
 
-async function buildSendParams(
+/** Recipients are stored comma-joined; the provider expects an array for several. */
+function splitRecipients(value: string | null | undefined): string | string[] {
+	const addresses = (value ?? "").split(",").map((address) => address.trim()).filter(Boolean);
+	return addresses.length > 1 ? addresses : addresses[0] ?? "";
+}
+
+export async function buildSendParams(
 	email: Awaited<ReturnType<DurableObjectStub<MailboxDO>["getEmail"]>> & { attachments?: Array<{
 		id: string;
 		filename: string;
@@ -53,8 +59,9 @@ async function buildSendParams(
 		});
 	}
 
+	// Message-ID is controlled by Email Service: setting it makes the whole send
+	// fail with E_HEADER_NOT_ALLOWED, so only threading headers are passed.
 	const headers: Record<string, string> = {};
-	if (email.message_id) headers["Message-ID"] = `<${email.message_id}>`;
 	if (email.in_reply_to) {
 		let references: string[] = [];
 		if (email.email_references) {
@@ -69,12 +76,12 @@ async function buildSendParams(
 	}
 
 	return {
-		to: email.recipient || "",
+		to: splitRecipients(email.recipient),
 		from: email.sender || "",
 		subject: email.subject || "",
 		...(email.body_format === "text" ? { text: email.body || "" } : { html: email.body || "" }),
-		...(email.cc ? { cc: email.cc } : {}),
-		...(email.bcc ? { bcc: email.bcc } : {}),
+		...(email.cc ? { cc: splitRecipients(email.cc) } : {}),
+		...(email.bcc ? { bcc: splitRecipients(email.bcc) } : {}),
 		...(attachments.length > 0 ? { attachments } : {}),
 		...(Object.keys(headers).length > 0 ? { headers } : {}),
 	};
@@ -86,9 +93,8 @@ function dryRunEmails(env: Env): boolean {
 
 /**
  * Process one queue message with a DO lease. Delivery is at-least-once:
- * the stable Message-ID and operation id make retries observable and safe
- * to reconcile, while the provider itself remains the final deduplication
- * boundary.
+ * the stable operation id makes retries observable, while the provider itself
+ * remains the final deduplication boundary.
  */
 export async function processOutboundMessage(
 	message: Message<OutboundQueueMessage>,

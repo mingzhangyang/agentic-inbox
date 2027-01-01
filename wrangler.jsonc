@@ -111,28 +111,142 @@
 			]
 		}
 	],
+	// Bindings and vars are not inherited by environments, so each one repeats the
+	// full set. Queues are separate because a queue can have only one consumer.
 	"env": {
 		"staging": {
 			"vars": {
+				"DOMAINS": "in10years.app",
+				"EMAIL_ADDRESSES": [],
 				"DRY_RUN_EMAILS": "true"
 			},
+			"send_email": [
+				{
+					"name": "EMAIL"
+				}
+			],
 			"r2_buckets": [
 				{
 					"binding": "BUCKET",
 					"bucket_name": "agentic-inbox-staging"
 				}
-			]
+			],
+			"queues": {
+				"producers": [
+					{
+						"binding": "OUTBOUND_QUEUE",
+						"queue": "agentic-inbox-staging-outbound"
+					},
+					{
+						"binding": "AUTO_DRAFT_QUEUE",
+						"queue": "agentic-inbox-staging-auto-draft"
+					}
+				],
+				"consumers": [
+					{
+						"queue": "agentic-inbox-staging-outbound",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "agentic-inbox-staging-outbound-dlq",
+						"max_concurrency": 1
+					},
+					{
+						"queue": "agentic-inbox-staging-auto-draft",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "agentic-inbox-staging-auto-draft-dlq",
+						"max_concurrency": 1
+					}
+				]
+			},
+			"ai": {
+				"binding": "AI"
+			},
+			"durable_objects": {
+				"bindings": [
+					{
+						"name": "MAILBOX",
+						"class_name": "MailboxDO"
+					},
+					{
+						"name": "EMAIL_AGENT",
+						"class_name": "EmailAgent"
+					},
+					{
+						"name": "EMAIL_MCP",
+						"class_name": "EmailMCP"
+					}
+				]
+			}
 		},
 		"production": {
 			"vars": {
+				"DOMAINS": "in10years.app",
+				"EMAIL_ADDRESSES": [],
 				"DRY_RUN_EMAILS": "false"
 			},
+			"send_email": [
+				{
+					"name": "EMAIL"
+				}
+			],
 			"r2_buckets": [
 				{
 					"binding": "BUCKET",
 					"bucket_name": "agentic-inbox"
 				}
-			]
+			],
+			"queues": {
+				"producers": [
+					{
+						"binding": "OUTBOUND_QUEUE",
+						"queue": "agentic-inbox-production-outbound"
+					},
+					{
+						"binding": "AUTO_DRAFT_QUEUE",
+						"queue": "agentic-inbox-production-auto-draft"
+					}
+				],
+				"consumers": [
+					{
+						"queue": "agentic-inbox-production-outbound",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "agentic-inbox-production-outbound-dlq",
+						"max_concurrency": 1
+					},
+					{
+						"queue": "agentic-inbox-production-auto-draft",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "agentic-inbox-production-auto-draft-dlq",
+						"max_concurrency": 1
+					}
+				]
+			},
+			"ai": {
+				"binding": "AI"
+			},
+			"durable_objects": {
+				"bindings": [
+					{
+						"name": "MAILBOX",
+						"class_name": "MailboxDO"
+					},
+					{
+						"name": "EMAIL_AGENT",
+						"class_name": "EmailAgent"
+					},
+					{
+						"name": "EMAIL_MCP",
+						"class_name": "EmailMCP"
+					}
+				]
+			}
 		}
 	}
 }
