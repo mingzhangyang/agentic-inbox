@@ -3,6 +3,15 @@
 	"name": "agentic-inbox",
 	"compatibility_date": "2026-08-10",
 	"main": "./workers/app.ts",
+	// Serve the app only on the custom domain. Without this, every deploy turns the
+	// workers.dev URL back on, even if it was disabled in the dashboard.
+	"workers_dev": false,
+	"routes": [
+		{
+			"pattern": "mail.orangely.xyz",
+			"custom_domain": true
+		}
+	],
 	"observability": {
 		"enabled": true,
 		"head_sampling_rate": 0.1,
@@ -114,8 +123,11 @@
 	],
 	// Bindings and vars are not inherited by environments, so each one repeats the
 	// full set. Queues are separate because a queue can have only one consumer.
+	// Routes are inherited, so each one clears them to leave the live domain alone.
 	"env": {
 		"staging": {
+			"workers_dev": true,
+			"routes": [],
 			"vars": {
 				"DOMAINS": "in10years.app,uni-note.com",
 				"EMAIL_ADDRESSES": [],
@@ -183,6 +195,8 @@
 			}
 		},
 		"production": {
+			"workers_dev": true,
+			"routes": [],
 			"vars": {
 				"DOMAINS": "in10years.app,uni-note.com",
 				"EMAIL_ADDRESSES": [],
